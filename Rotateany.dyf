@@ -1,0 +1,525 @@
+{
+  "Uuid": "be526101-2611-4a7f-95d4-12f56aa6fefb",
+  "IsCustomNode": true,
+  "Category": "Revit",
+  "Description": "",
+  "Name": "Rotateany",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [
+    {
+      "Id": "5fe2d45b1a2c44d4a39497497836d0a0",
+      "Name": "Python Script",
+      "Type": "unknown",
+      "InitialValue": "",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport math\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nview = doc.ActiveView\r\n\r\nelements = UnwrapElement(IN[0])\r\n\r\n# SETTINGS\r\nANGLE_TOL = 0.02  # ~1 degree tolerance (CRITICAL)\r\ntarget_dir = view.UpDirection  # readable orientation\r\n\r\n\r\n# ---------- HELPERS ----------\r\n\r\ndef get_center(el):\r\n    loc = el.Location\r\n    if hasattr(loc, \"Point\"):\r\n        return loc.Point\r\n    elif hasattr(loc, \"Curve\"):\r\n        return loc.Curve.Evaluate(0.5, True)\r\n    else:\r\n        bbox = el.get_BoundingBox(None)\r\n        if bbox:\r\n            return bbox.Min.Add(bbox.Max).Multiply(0.5)\r\n    return None\r\n\r\n\r\ndef signed_angle(v1, v2, axis):\r\n    angle = v1.AngleTo(v2)\r\n    cross = v1.CrossProduct(v2)\r\n    if cross.DotProduct(axis) < 0:\r\n        angle = -angle\r\n    return angle\r\n\r\n\r\ndef is_aligned(v1, v2):\r\n    return v1.AngleTo(v2) < ANGLE_TOL\r\n\r\n\r\n# ---------- MAIN ----------\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nrotated = []\r\nskipped = []\r\ndebug = []\r\n\r\nfor el in elements:\r\n    try:\r\n        if not isinstance(el, FamilyInstance):\r\n            skipped.append(\"Not family\")\r\n            continue\r\n\r\n        pt = get_center(el)\r\n        if not pt:\r\n            skipped.append(\"No center\")\r\n            continue\r\n\r\n        facing = el.FacingOrientation\r\n        hand = el.HandOrientation\r\n\r\n        # Stable rotation axis (IMPORTANT)\r\n        axis = facing.CrossProduct(hand)\r\n\r\n        if axis.GetLength() < 1e-6:\r\n            skipped.append(\"Bad axis\")\r\n            continue\r\n\r\n        axis = axis.Normalize()\r\n\r\n        # ✅ HARD STOP if already aligned\r\n        if is_aligned(facing, target_dir):\r\n            continue\r\n\r\n        # Signed angle → prevents oscillation\r\n        angle = signed_angle(facing, target_dir, axis)\r\n\r\n        # Clamp tiny angles (anti-drift)\r\n        if abs(angle) < ANGLE_TOL:\r\n            continue\r\n\r\n        # Upside-down case → clean 180\r\n        if facing.DotProduct(target_dir) < 0:\r\n            angle = math.pi\r\n\r\n        axis_line = Line.CreateBound(pt, pt.Add(axis))\r\n\r\n        ElementTransformUtils.RotateElement(doc, el.Id, axis_line, angle)\r\n\r\n        rotated.append(el)\r\n\r\n    except Exception as e:\r\n        debug.append(str(e))\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = {\r\n    \"rotated\": rotated,\r\n    \"skipped\": skipped,\r\n    \"debug\": debug\r\n}\r\n",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "c1d503c096a44c7ca0e844b8800b6fcf",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "7071cf42de664a96ab253ae041d0f5c4",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "1ea9870869704c1ea0e3b2b34665625a",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport math\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import *\r\n\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nelements = UnwrapElement(IN[0])\r\nview = doc.ActiveView\r\n\r\ntarget_dir = view.UpDirection  # better for upright text\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nrotated = []\r\ndebug = []\r\n\r\nfor el in elements:\r\n    try:\r\n        if not isinstance(el, FamilyInstance):\r\n            debug.append(\"Not FamilyInstance\")\r\n            continue\r\n\r\n        facing = el.FacingOrientation\r\n        hand = el.HandOrientation\r\n\r\n        normal = facing.CrossProduct(hand)\r\n\r\n        if normal.GetLength() < 1e-6:\r\n            debug.append(\"Zero normal\")\r\n            continue\r\n\r\n        normal = normal.Normalize()\r\n\r\n        angle = facing.AngleTo(target_dir)\r\n\r\n        # Force flip if upside down\r\n        if facing.DotProduct(target_dir) < 0:\r\n            angle = math.pi\r\n\r\n        loc = el.Location\r\n\r\n        if hasattr(loc, \"Point\"):\r\n            pt = loc.Point\r\n        else:\r\n            bbox = el.get_BoundingBox(None)\r\n            pt = bbox.Min.Add(bbox.Max).Multiply(0.5)  # ✅ FIXED\r\n\r\n        axis_line = Line.CreateBound(pt, pt.Add(normal))\r\n\r\n        ElementTransformUtils.RotateElement(doc, el.Id, axis_line, angle)\r\n\r\n        rotated.append(el)\r\n\r\n    except Exception as e:\r\n        debug.append(str(e))\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = (rotated, debug)\r\n",
+      "Engine": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "5fe2d45b1a2c44d4a39497497836d0a0",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "e9cb2b8d64f14b9d96406cf5a4675794",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "4fbe6607da7449dc8101a6a3319b7534",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Output, DynamoCore",
+      "ElementResolver": null,
+      "Symbol": "rotated",
+      "Id": "fe65c08616de44eab78c630b5f868876",
+      "NodeType": "OutputNode",
+      "Inputs": [
+        {
+          "Id": "8274e8f7612f404ba2a901277955b33b",
+          "Name": "",
+          "Description": "Output Data",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [],
+      "Replication": "Disabled",
+      "Description": "A function output, use with custom nodes"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Symbol, DynamoCore",
+      "Parameter": {
+        "Name": "elements",
+        "TypeName": "var",
+        "TypeRank": -1,
+        "DefaultValue": null,
+        "Description": "default input name, rename me!"
+      },
+      "Id": "fbad38616d914029a340b601006e9c56",
+      "NodeType": "InputNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "83d59de8e6324ccfb0dab23a14131376",
+          "Name": "",
+          "Description": "Input Data",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "A function parameter, use with custom nodes.\r\n\r\nYou can specify the type and default value for parameter. E.g.,\r\n\r\ninput : var[]..[]\r\nvalue : bool = false"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Output, DynamoCore",
+      "ElementResolver": null,
+      "Symbol": "skipped",
+      "Id": "3b40afc7d9194a849a55c4b376d7c5e2",
+      "NodeType": "OutputNode",
+      "Inputs": [
+        {
+          "Id": "3739c308e1ed4a97bec9950a0c43abdb",
+          "Name": "",
+          "Description": "Output Data",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [],
+      "Replication": "Disabled",
+      "Description": "A function output, use with custom nodes"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CustomNodes.Output, DynamoCore",
+      "ElementResolver": null,
+      "Symbol": "debug",
+      "Id": "1c56878ec4ce4a7eb7ee4e8a3b959993",
+      "NodeType": "OutputNode",
+      "Inputs": [
+        {
+          "Id": "b7cbe94dc0f242dfa0de282f23fa0436",
+          "Name": "",
+          "Description": "Output Data",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [],
+      "Replication": "Disabled",
+      "Description": "A function output, use with custom nodes"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "804ea330b30c4dcf81a54c15a80465c6",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "214e8b9ae06e414bb67cb676d8a47093",
+          "Name": "dictionary",
+          "Description": "DesignScript.Builtin.Dictionary",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "97786f657a17422cbbd3c86d854c99c9",
+          "Name": "key",
+          "Description": "The key in the Dictionary to obtain value for\n\nstring",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "82a88fcaa4cb4a46a148df0bb0c54bbc",
+          "Name": "value",
+          "Description": "Value at the specified key or null if it is not set",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "DesignScript.Builtin.Dictionary.ValueAtKey@string",
+      "Replication": "Auto",
+      "Description": "Obtain the value at a specified key\n\nDictionary.ValueAtKey (key: string): var[]..[]"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.CodeBlockNodeModel, DynamoCore",
+      "Id": "c5f7c63e85e8429685527bfbd46648bf",
+      "NodeType": "CodeBlockNode",
+      "Inputs": [],
+      "Outputs": [
+        {
+          "Id": "71701e6694d14931ac463ee3219a3ad0",
+          "Name": "",
+          "Description": "Value of expression at line 1",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "d6f4909f3e4b4cd6bced27ce6fe70d12",
+          "Name": "",
+          "Description": "Value of expression at line 2",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "dc64e368a492416099688eee92c311e3",
+          "Name": "",
+          "Description": "Value of expression at line 3",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Allows for DesignScript code to be authored directly",
+      "Code": "\"rotated\";\n\"skipped\";\n\"debug\";"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "526388742d48461d888d725aadb7e1f3",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "ccaa6f884fac40499c3c8049f19a5c42",
+          "Name": "dictionary",
+          "Description": "DesignScript.Builtin.Dictionary",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "7dce503b62a24427879e18dce8d82f33",
+          "Name": "key",
+          "Description": "The key in the Dictionary to obtain value for\n\nstring",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "78953ea7c426410583f9351da09bebbd",
+          "Name": "value",
+          "Description": "Value at the specified key or null if it is not set",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "DesignScript.Builtin.Dictionary.ValueAtKey@string",
+      "Replication": "Auto",
+      "Description": "Obtain the value at a specified key\n\nDictionary.ValueAtKey (key: string): var[]..[]"
+    },
+    {
+      "ConcreteType": "Dynamo.Graph.Nodes.ZeroTouch.DSFunction, DynamoCore",
+      "Id": "b25474edf6614ca3947a08b523962a1d",
+      "NodeType": "FunctionNode",
+      "Inputs": [
+        {
+          "Id": "9ebaaaa41ed14c038c0e99c988a1b317",
+          "Name": "dictionary",
+          "Description": "DesignScript.Builtin.Dictionary",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        },
+        {
+          "Id": "9d7a62bac00c424ab76925ae623c659a",
+          "Name": "key",
+          "Description": "The key in the Dictionary to obtain value for\n\nstring",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "d942b5c0dc7244d987ef623104c15b5e",
+          "Name": "value",
+          "Description": "Value at the specified key or null if it is not set",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "FunctionSignature": "DesignScript.Builtin.Dictionary.ValueAtKey@string",
+      "Replication": "Auto",
+      "Description": "Obtain the value at a specified key\n\nDictionary.ValueAtKey (key: string): var[]..[]"
+    }
+  ],
+  "Connectors": [
+    {
+      "Start": "1ea9870869704c1ea0e3b2b34665625a",
+      "End": "214e8b9ae06e414bb67cb676d8a47093",
+      "Id": "b39071955517459a8efac02e42d4c6e7",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "1ea9870869704c1ea0e3b2b34665625a",
+      "End": "ccaa6f884fac40499c3c8049f19a5c42",
+      "Id": "03c26af8071c418399e571b491386571",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "1ea9870869704c1ea0e3b2b34665625a",
+      "End": "9ebaaaa41ed14c038c0e99c988a1b317",
+      "Id": "eb727133f4a949a0a5f4454cea2450f3",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "83d59de8e6324ccfb0dab23a14131376",
+      "End": "7071cf42de664a96ab253ae041d0f5c4",
+      "Id": "5981d91324de4cb3ae2b1824e9c57492",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "82a88fcaa4cb4a46a148df0bb0c54bbc",
+      "End": "8274e8f7612f404ba2a901277955b33b",
+      "Id": "f07009d03ce24bba9ca69de8a30d7890",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "71701e6694d14931ac463ee3219a3ad0",
+      "End": "97786f657a17422cbbd3c86d854c99c9",
+      "Id": "a3b5bd6075df4deaacabba62546c59e7",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "d6f4909f3e4b4cd6bced27ce6fe70d12",
+      "End": "7dce503b62a24427879e18dce8d82f33",
+      "Id": "36c76dc22b0d45b48b2b045020c31dce",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "dc64e368a492416099688eee92c311e3",
+      "End": "9d7a62bac00c424ab76925ae623c659a",
+      "Id": "09c9836dc2ac4a069084402ca3a4ee3c",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "78953ea7c426410583f9351da09bebbd",
+      "End": "3739c308e1ed4a97bec9950a0c43abdb",
+      "Id": "84bd726a600545879c75d0c797eaca0e",
+      "IsHidden": "False"
+    },
+    {
+      "Start": "d942b5c0dc7244d987ef623104c15b5e",
+      "End": "b7cbe94dc0f242dfa0de282f23fa0436",
+      "Id": "c41e60c9064843939ca02268c80d7341",
+      "IsHidden": "False"
+    }
+  ],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Author": "None provided",
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": false,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "3.3.0.6316",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "c1d503c096a44c7ca0e844b8800b6fcf",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 519.3314976256825,
+        "Y": 213.66228302657925
+      },
+      {
+        "Id": "5fe2d45b1a2c44d4a39497497836d0a0",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": true,
+        "Excluded": true,
+        "ShowGeometry": true,
+        "X": 497.2063309318736,
+        "Y": 468.6512248954336
+      },
+      {
+        "Id": "fe65c08616de44eab78c630b5f868876",
+        "Name": "Output",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1324.7296024565271,
+        "Y": 126.74900986429265
+      },
+      {
+        "Id": "fbad38616d914029a340b601006e9c56",
+        "Name": "Input",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 55.26135304950651,
+        "Y": 192.5252483039642
+      },
+      {
+        "Id": "3b40afc7d9194a849a55c4b376d7c5e2",
+        "Name": "Output",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1317.1265914743924,
+        "Y": 286.4122404891177
+      },
+      {
+        "Id": "1c56878ec4ce4a7eb7ee4e8a3b959993",
+        "Name": "Output",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 1317.1265914743924,
+        "Y": 476.48751504248077
+      },
+      {
+        "Id": "804ea330b30c4dcf81a54c15a80465c6",
+        "Name": "Dictionary.ValueAtKey",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 942.7076903516071,
+        "Y": 44.8860218161029
+      },
+      {
+        "Id": "c5f7c63e85e8429685527bfbd46648bf",
+        "Name": "Code Block",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 714.8815453034875,
+        "Y": 289.8007258972036
+      },
+      {
+        "Id": "526388742d48461d888d725aadb7e1f3",
+        "Name": "Dictionary.ValueAtKey",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 946.9093658034764,
+        "Y": 240.73518250705422
+      },
+      {
+        "Id": "b25474edf6614ca3947a08b523962a1d",
+        "Name": "Dictionary.ValueAtKey",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 956.7694074999408,
+        "Y": 439.31139803078975
+      }
+    ],
+    "Annotations": [],
+    "X": -221.04283323669517,
+    "Y": 136.86262757702414,
+    "Zoom": 0.4932755586728741
+  }
+}
